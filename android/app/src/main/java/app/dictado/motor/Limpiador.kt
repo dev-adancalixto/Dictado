@@ -16,15 +16,15 @@ object Limpiador {
 
     // Frases que Whisper inventa en silencios o ruido (aprendidas de subtítulos de vídeos).
     private val alucinaciones = Regex(
-        "(?iU)^[\\s\\p{P}]*(" +
-            "subt[ií]tulos?\\b.*|.*amara\\.org.*|gracias por ver(lo|nos)?( el (v[ií]deo|video))?|" +
+        "(?i)^[\\s\\p{P}]*(" +
+            "subt[ií]tulos?.*|.*amara\\.org.*|gracias por ver(lo|nos)?( el (v[ií]deo|video))?|" +
             "suscr[ií]bete.*|no olvides suscribirte.*|thanks? for watching.*|thank you\\.?|" +
             "gracias\\.?|\\.+|m[uú]sica|music|silencio|aplausos|risas" +
             ")[\\s\\p{P}]*$",
     )
 
     private val anotaciones = Regex(
-        "(?iU)[\\[(*♪]+\\s*(m[uú]sica|music|risas|aplausos|silencio|inaudible|ruido|tos|suspiro)[^\\])*]*[\\])*♪]+",
+        "(?i)[\\[(*♪]+\\s*(m[uú]sica|music|risas|aplausos|silencio|inaudible|ruido|tos|suspiro)[^\\])*]*[\\])*♪]+",
     )
 
     private const val PARRAFO = "\u0001P\u0001"
@@ -45,10 +45,10 @@ object Limpiador {
         comerAntes: Boolean = true,
         antesNo: String? = null,
     ): Regex {
-        val negativo = if (despuesNo != null) "(?![\\s,.]+($despuesNo)\\b)" else ""
-        val previo = if (antesNo != null) "(?<!\\b(?:$antesNo)[\\s,]{0,3})" else ""
+        val negativo = if (despuesNo != null) "(?![\\s,.]+($despuesNo)(?![\\p{L}\\p{N}]))" else ""
+        val previo = if (antesNo != null) "(?<!(?:$antesNo)[\\s,]{0,3})" else ""
         val antes = if (comerAntes) "[\\s,.;:]*" else "\\s*"
-        return Regex("(?iU)$previo$antes\\b($frase)\\b$negativo[.,;:]*")
+        return Regex("(?i)$previo$antes(?<![\\p{L}\\p{N}])($frase)(?![\\p{L}\\p{N}])$negativo[.,;:]*")
     }
 
     private val comandosParrafo = listOf(
@@ -77,10 +77,10 @@ object Limpiador {
 
     // Muletillas sueltas con su coma ("proyecto, mmm, va" -> "proyecto va"); "¿vienes, eh?" se respeta.
     private val muletillas = Regex(
-        "(?iU)(,\\s*)?(?<!\\p{L})(e+h+m*|e+m+|m{2,}h*|a+h{2,}|u+h+m*|u+m+)(?!\\p{L})(?!\\s*[?!])[,…]*",
+        "(?i)(,\\s*)?(?<!\\p{L})(e+h+m*|e+m+|m{2,}h*|a+h{2,}|u+h+m*|u+m+)(?!\\p{L})(?!\\s*[?!])[,…]*",
     )
-    private val muletillasConPausa = Regex("(?iU)\\b(este|esto|o sea|pues|bueno|digamos)\\s*(\\.\\.\\.|…)\\s*")
-    private val repetidas = Regex("(?iU)\\b(\\p{L}+)(\\s+\\1\\b)+")
+    private val muletillasConPausa = Regex("(?i)(?<![\\p{L}\\p{N}])(este|esto|o sea|pues|bueno|digamos)\\s*(\\.\\.\\.|…)\\s*")
+    private val repetidas = Regex("(?i)(?<![\\p{L}\\p{N}])(\\p{L}+)(\\s+\\1(?![\\p{L}\\p{N}]))+")
 
     fun esAlucinacion(texto: String): Boolean = alucinaciones.matches(texto.trim())
 

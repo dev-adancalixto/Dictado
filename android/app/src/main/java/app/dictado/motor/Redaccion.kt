@@ -41,9 +41,9 @@ object Redaccion {
     fun maxFichas(entrada: String): Int = (entrada.length / 2 + 96).coerceIn(96, 1200)
 
     private val introduccion = Regex(
-        "(?iU)^\\s*(claro[,.!]?\\s*)?(aquí (tienes|está|va)|a continuación|este es|esta es|here('s| is)|sure[,.!])[^\\n]*:\\s*\\n+",
+        "(?i)^\\s*(claro[,.!]?\\s*)?(aquí (tienes|está|va)|a continuación|este es|esta es|here('s| is)|sure[,.!])[^\\n]*:\\s*\\n+",
     )
-    private val cierre = Regex("(?iU)\\n+\\s*(espero que (te )?(sirva|ayude)|¿necesitas algo más|let me know)[^\\n]*$")
+    private val cierre = Regex("(?i)\\n+\\s*(espero que (te )?(sirva|ayude)|¿necesitas algo más|let me know)[^\\n]*$")
 
     /** Quita envoltorios típicos de un modelo pequeño. */
     fun limpiarSalida(salida: String): String {
@@ -75,6 +75,10 @@ object Redaccion {
 
     // ---------- Vocabulario personal ----------
 
+    /** Palabra completa, sin distinguir mayúsculas. Sin (?U): Android usa ICU, que no admite esa opción. */
+    fun patronTermino(termino: String) =
+        Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(termino.trim()) + "(?![\\p{L}\\p{N}])")
+
     /** Glosario para la indicación inicial de Whisper: le enseña cómo se escriben los nombres. */
     fun glosario(terminos: List<String>): String {
         val lista = terminos.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(40)
@@ -91,8 +95,7 @@ object Redaccion {
             if (escrito.isBlank()) continue
             val variantes = listOfNotNull(dicho?.takeIf { it.isNotBlank() }, escrito)
             for (v in variantes) {
-                val re = Regex("(?iU)(?<![\\p{L}\\p{N}])" + Regex.escape(v.trim()) + "(?![\\p{L}\\p{N}])")
-                t = re.replace(t) { escrito.trim() }
+                t = patronTermino(v).replace(t) { escrito.trim() }
             }
         }
         return t

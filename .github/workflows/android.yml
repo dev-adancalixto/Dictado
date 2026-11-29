@@ -33,6 +33,14 @@ jobs:
       - name: Pruebas del motor (limpieza de texto y detector de pausas)
         run: ./gradlew --no-daemon testReleaseUnitTest
 
+      # Android usa ICU para las expresiones regulares, no el motor de Java de escritorio:
+      # se compilan todas con ICU para no publicar un APK que falle al limpiar el texto.
+      - name: Expresiones regulares compatibles con Android (ICU)
+        run: |
+          sudo apt-get install -y -q libicu-dev pkg-config > /dev/null
+          pip install -q PyICU
+          python3 herramientas/regex_icu.py app/build/patrones-regex.txt app/src/main
+
       - name: Compilar APK
         run: ./gradlew --no-daemon assembleRelease
 
