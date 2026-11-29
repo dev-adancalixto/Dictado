@@ -33,7 +33,8 @@ Java_app_dictado_motor_WhisperNativo_liberar(JNIEnv *, jobject, jlong ptr) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_app_dictado_motor_WhisperNativo_transcribir(
-        JNIEnv *env, jobject, jlong ptr, jfloatArray audio, jstring idioma, jstring indicacion, jint hilos) {
+        JNIEnv *env, jobject, jlong ptr, jfloatArray audio, jstring idioma, jstring indicacion, jint hilos,
+        jboolean traducir) {
     auto *ctx = reinterpret_cast<whisper_context *>(ptr);
     if (ctx == nullptr) return env->NewStringUTF("");
 
@@ -46,7 +47,7 @@ Java_app_dictado_motor_WhisperNativo_transcribir(
     p.n_threads = hilos;
     p.language = idioma_c;
     p.detect_language = false;
-    p.translate = false;
+    p.translate = traducir == JNI_TRUE;   // traduce al inglés directamente desde la voz
     p.no_context = true;          // el contexto se pasa explícitamente como indicación
     p.no_timestamps = true;
     p.single_segment = false;

@@ -12,7 +12,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
-import android.widget.RadioGroup
+import android.widget.ArrayAdapter
+import android.widget.Spinner
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -22,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import app.dictado.Ajustes
 import app.dictado.R
+import app.dictado.datos.Historial
 import app.dictado.motor.Cpu
 import app.dictado.motor.Modelo
 import app.dictado.motor.Modelos
@@ -37,6 +39,23 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
     private val filas = mutableMapOf<String, View>()
 
     private val pedirMicrofono = registerForActivityResult(ActivityResultContracts.RequestPermission()) { actualizar() }
+
+    private val elegirArchivoIa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Toast.makeText(this, "Importando modelo de IA… puede tardar un minuto", Toast.LENGTH_SHORT).show()
+        thread {
+            val error = runCatching { Modelos.importarIa(this, uri) }.exceptionOrNull()
+            runOnUiThread {
+                if (error != null) {
+                    Toast.makeText(this, "No se pudo importar: ${error.message}", Toast.LENGTH_LONG).show()
+                } else {
+                    ajustes.modeloIa = Modelos.IMPORTADO_IA
+                    Toast.makeText(this, "Modelo de IA importado", Toast.LENGTH_SHORT).show()
+                }
+                construirModelos()
+            }
+        }
+    }
 
     private val elegirArchivo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -70,6 +89,19 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
         }
         findViewById<Button>(R.id.importar).setOnClickListener {
             elegirArchivo.launch(arrayOf("application/octet-stream", "*/*"))
+        }
+        findViewById<Button>(R.id.importarIa).setOnClickListener {
+            elegirArchivoIa.launch(arrayOf("application/octet-stream", "*/*"))
+        }
+        findViewById<Button>(R.id.vaciarHistorial).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setMessage("¿Borrar todos los dictados guardados? No se puede deshacer.")
+                .setPositiveButton("Vaciar") { _, _ ->
+                    Historial(this).vaciar()
+                    Toast.makeText(this, "Historial vacío", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
         }
         findViewById<Button>(R.id.activarTeclado).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
@@ -121,22 +153,33 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
     // ---------- Modelos ----------
 
     private fun construirModelos() {
-        val contenedor = findViewById<LinearLayout>(R.id.modelos)
-        contenedor.removeAllViews()
         filas.clear()
-        val todos = Modelos.lista.map { it.id } + if (Modelos.hayImportado(this)) listOf(Modelos.IMPORTADO) else emptyList()
-        for (id in todos) {
-            val fila = layoutInflater.inflate(R.layout.fila_modelo, contenedor, false)
-            filas[id] = fila
-            contenedor.addView(fila)
-            pintarFila(id)
+        val voz = Modelos.lista.map { it.id } + if (Modelos.hayImportado(this)) listOf(Modelos.IMPORTADO) else emptyList()
+        val ia = Modelos.listaIa.map { it.id } + if (Modelos.hayImportadoIa(this)) listOf(Modelos.IMPORTADO_IA) else emptyList()
+        for ((contenedorId, ids) in listOf(R.id.modelos to voz, R.id.modelosIa to ia)) {
+            val contenedor = findViewById<LinearLayout>(contenedorId)
+            contenedor.removeAllViews()
+            for (id in ids) {
+                val fila = layoutInflater.inflate(R.layout.fila_modelo, contenedor, false)
+                filas[id] = fila
+                contenedor.addView(fila)
+                pintarFila(id)
+            }
         }
     }
 
-    private fun modelo(id: String): Modelo? = Modelos.lista.firstOrNull { it.id == id }
+    private fun modelo(id: String): Modelo? = Modelos.todos().firstOrNull { it.id == id }
+    private fun esIa(id: String) = id == Modelos.IMPORTADO_IA || modelo(id)?.esIa == true
 
-    private fun instalado(id: String) =
-        if (id == Modelos.IMPORTADO) Modelos.hayImportado(this) else modelo(id)?.let { Modelos.instalado(this, it) } == true
+    private fun instalado(id: String) = when (id) {
+        Modelos.IMPORTADO -> Modelos.hayImportado(this)
+        Modelos.IMPORTADO_IA -> Modelos.hayImportadoIa(this)
+        else -> modelo(id)?.let { Modelos.instalado(this, it) } == true
+    }
+
+    private fun elegirModelo(id: String) {
+        if (esIa(id)) ajustes.modeloIa = id else ajustes.modelo = id
+    }
 
     private fun pintarFila(id: String) {
         val fila = filas[id] ?: return
@@ -146,19 +189,22 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
         val descripcion = fila.findViewById<TextView>(R.id.descripcion)
         val barra = fila.findViewById<ProgressBar>(R.id.progreso)
         val instalado = instalado(id)
-        val activo = Modelos.rutaActiva(this)?.let { ruta ->
-            if (id == Modelos.IMPORTADO) ruta == Modelos.archivoImportado(this) else m != null && ruta == Modelos.archivo(this, m)
-        } == true
+        val ruta = if (esIa(id)) Modelos.rutaIa(this) else Modelos.rutaActiva(this)
+        val activo = ruta != null && ruta == when (id) {
+            Modelos.IMPORTADO -> Modelos.archivoImportado(this)
+            Modelos.IMPORTADO_IA -> Modelos.archivoImportadoIa(this)
+            else -> m?.let { Modelos.archivo(this, it) }
+        }
         val progreso = Modelos.descargando(id)
 
         elegir.text = if (m != null) "${m.nombre} · ≈${m.megas} MB" else "Modelo importado"
         elegir.isChecked = activo
         elegir.isEnabled = instalado
         elegir.setOnClickListener {
-            ajustes.modelo = id
+            elegirModelo(id)
             filas.keys.forEach { pintarFila(it) }
         }
-        descripcion.text = m?.descripcion ?: "Archivo .bin que importaste desde el teléfono."
+        descripcion.text = m?.descripcion ?: "Archivo que importaste desde el teléfono."
 
         when {
             progreso != null -> {
@@ -177,7 +223,7 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
                 accion.text = "Descargar"
                 accion.setOnClickListener {
                     m?.let {
-                        ajustes.modelo = id
+                        elegirModelo(id)
                         Modelos.descargar(this, it)
                         pintarFila(id)
                     }
@@ -213,20 +259,14 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
     // ---------- Opciones ----------
 
     private fun configurarOpciones() {
-        val grupo = findViewById<RadioGroup>(R.id.idioma)
-        grupo.check(
-            when (ajustes.idioma) {
-                "en" -> R.id.idiomaEn
-                "auto" -> R.id.idiomaAuto
-                else -> R.id.idiomaEs
-            },
-        )
-        grupo.setOnCheckedChangeListener { _, id ->
-            ajustes.idioma = when (id) {
-                R.id.idiomaEn -> "en"
-                R.id.idiomaAuto -> "auto"
-                else -> "es"
+        val idioma = findViewById<Spinner>(R.id.idioma)
+        idioma.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, IDIOMAS.map { it.second })
+        idioma.setSelection(IDIOMAS.indexOfFirst { it.first == ajustes.idioma }.coerceAtLeast(0))
+        idioma.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, i: Int, id: Long) {
+                ajustes.idioma = IDIOMAS[i].first
             }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
 
         val pausa = findViewById<SeekBar>(R.id.pausa)
@@ -260,6 +300,14 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
     }
 
     companion object {
+        /** Idiomas de Whisper que se ofrecen; el motor admite unos 99 más con "Detectar". */
+        val IDIOMAS = listOf(
+            "es" to "Español", "en" to "English", "pt" to "Português", "fr" to "Français", "it" to "Italiano",
+            "de" to "Deutsch", "ca" to "Català", "gl" to "Galego", "eu" to "Euskara", "nl" to "Nederlands",
+            "pl" to "Polski", "ru" to "Русский", "uk" to "Українська", "tr" to "Türkçe", "ar" to "العربية",
+            "hi" to "हिन्दी", "zh" to "中文", "ja" to "日本語", "ko" to "한국어", "auto" to "Detectar automáticamente",
+        )
+
         fun tecladoActivado(c: Context): Boolean =
             c.getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == c.packageName }
     }

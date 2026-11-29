@@ -9,23 +9,53 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.dictado.Ajustes
+import app.dictado.datos.Historial
+import app.dictado.datos.Modo
+import app.dictado.datos.RepoVocabulario
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * El motor de dictado, compartido por el teclado y la pantalla de ensayo:
- * micrófono -> detector de pausas -> Whisper (en el teléfono) -> limpieza -> texto.
+ * micrófono -> detector de pausas -> Whisper (en el teléfono) -> limpieza -> vocabulario -> modo -> texto.
+ *
+ * - Modos sin IA (Limpio, Inglés): cada frase se entrega al terminarla, para escribir mientras hablas.
+ * - Modos con IA (Mensaje, Correo, Notas…): se junta todo lo dictado y, al detener, la IA local lo transforma.
  * Todo ocurre en el dispositivo; no se envía audio ni texto a internet.
  */
 object MotorDictado {
 
-    enum class Estado { DETENIDO, PREPARANDO, ESCUCHANDO, TRANSCRIBIENDO }
+    enum class Estado { DETENIDO, PREPARANDO, ESCUCHANDO, TRANSCRIBIENDO, REDACTANDO }
+
+    /** Qué se hace con lo dictado en esta sesión. */
+    data class Peticion(
+        val modo: Modo,
+        val textoPrevio: String,
+        val appOrigen: String?,
+        /** true: sólo se quiere el texto (por ejemplo, una instrucción para editar); no se aplica el modo ni se guarda. */
+        val soloCaptura: Boolean = false,
+    )
+
+    data class Resultado(val crudo: String, val final: String, val modo: Modo, val aviso: String?)
 
     interface Oyente {
         fun alCambiarEstado(estado: Estado)
         fun alNivel(nivel: Float) {}
+        /** Frase lista para escribir ya (modos sin IA). */
         fun alTexto(texto: String)
+        /** Lo dictado hasta ahora, como vista previa (modos con IA y capturas). */
+        fun alParcial(texto: String) {}
+        /** Al terminar todo después de detener. En modos con IA trae el texto ya transformado. */
+        fun alTerminar(resultado: Resultado) {}
         fun alError(mensaje: String)
+    }
+
+    /** Estado de un dictado, desde que se pulsa el micrófono hasta que termina de procesarse. */
+    private class Sesion(val peticion: Peticion, val oyente: Oyente, val idioma: String, val opciones: OpcionesLimpieza) {
+        val tramos = mutableListOf<String>()   // sólo desde el hilo "whisper"
+        val inicio = SystemClock.uptimeMillis()
+        @Volatile var redactando = false
+        val porTramos: Boolean get() = !peticion.modo.usaIa && !peticion.soloCaptura
     }
 
     private val principal = Handler(Looper.getMainLooper())
@@ -40,16 +70,17 @@ object MotorDictado {
     @Volatile private var modeloListo: String? = null
     private var rutaPedida: String? = null
     @Volatile private var ultimoTexto = ""
+    @Volatile private var vocabulario: List<Pair<String, String?>> = emptyList()
     private val enCola = AtomicInteger(0)
     private var grabador: Grabador? = null
-    private var oyente: Oyente? = null
+    private var sesion: Sesion? = null
 
     var estado = Estado.DETENIDO
         private set
 
     val escuchando: Boolean get() = grabador != null
 
-    fun esOyente(o: Oyente) = oyente === o
+    fun esOyente(o: Oyente) = sesion?.oyente === o
 
     /** Mensaje con lo que falta para poder dictar, o null si todo está listo. */
     fun problema(c: Context): String? = when {
@@ -69,28 +100,28 @@ object MotorDictado {
         trabajador.execute { asegurarModelo(ruta) }
     }
 
-    fun iniciar(c: Context, nuevoOyente: Oyente, textoPrevio: String) {
+    fun iniciar(c: Context, oyente: Oyente, peticion: Peticion) {
         detener()
         val error = problema(c)
         if (error != null) {
-            nuevoOyente.alError(error)
+            oyente.alError(error)
             return
         }
         val app = c.applicationContext
         val ajustes = Ajustes(app)
         val ruta = Modelos.rutaActiva(app)!!.path
-        val idioma = ajustes.idioma
-        val opciones = ajustes.opcionesLimpieza()
-        oyente = nuevoOyente
+        val nueva = Sesion(peticion, oyente, ajustes.idioma, ajustes.opcionesLimpieza())
+        sesion = nueva
         rutaPedida = ruta
-        ultimoTexto = textoPrevio.takeLast(400)
+        ultimoTexto = peticion.textoPrevio.takeLast(400)
+        vocabulario = RepoVocabulario(app).listar().map { it.escrito to it.dicho }
 
         trabajador.execute {
             val ok = asegurarModelo(ruta)
             principal.post {
                 if (!ok) {
-                    if (oyente === nuevoOyente) {
-                        nuevoOyente.alError("No se pudo cargar el modelo de voz. Bórralo y vuelve a descargarlo en Ajustes.")
+                    if (sesion === nueva) {
+                        oyente.alError("No se pudo cargar el modelo de voz. Bórralo y vuelve a descargarlo en Ajustes.")
                         detener()
                     }
                 } else {
@@ -99,9 +130,7 @@ object MotorDictado {
             }
         }
 
-        val segmentador = Segmentador(pausaMs = ajustes.pausaMs) { audio ->
-            transcribirEnCola(audio, idioma, opciones, nuevoOyente)
-        }
+        val segmentador = Segmentador(pausaMs = ajustes.pausaMs) { audio -> transcribirEnCola(app, audio, nueva) }
         var ultimoNivel = 0L
         val nuevo = Grabador(
             app,
@@ -112,14 +141,19 @@ object MotorDictado {
                 if (ahora - ultimoNivel > 70) {
                     ultimoNivel = ahora
                     val nivel = segmentador.nivel
-                    principal.post { if (oyente === nuevoOyente) nuevoOyente.alNivel(nivel) }
+                    principal.post { if (sesion === nueva) oyente.alNivel(nivel) }
                 }
             },
-            alTerminar = { segmentador.vaciar() },
+            alTerminar = {
+                // Hilo del grabador: se entrega el último tramo y después se cierra la sesión,
+                // en orden, detrás de las transcripciones pendientes.
+                segmentador.vaciar()
+                trabajador.execute { finalizar(app, nueva) }
+            },
             alError = { mensaje ->
                 principal.post {
-                    if (oyente === nuevoOyente) {
-                        nuevoOyente.alError(mensaje)
+                    if (sesion === nueva) {
+                        oyente.alError(mensaje)
                         detener()
                     }
                 }
@@ -130,53 +164,102 @@ object MotorDictado {
         actualizarEstado()
     }
 
-    /** Deja de escuchar. Lo que ya se dijo se sigue transcribiendo y se entrega al mismo oyente. */
+    /** Deja de escuchar. Lo que ya se dijo se sigue procesando y se entrega al mismo oyente. */
     fun detener() {
         grabador?.detener()
         grabador = null
         actualizarEstado()
     }
 
-    private fun transcribirEnCola(audio: FloatArray, idioma: String, opciones: OpcionesLimpieza, destino: Oyente) {
+    /** Cancela la redacción con IA en curso; se entrega el dictado limpio sin transformar. */
+    fun cancelarRedaccion() {
+        if (sesion?.redactando == true) MotorIA.cancelar()
+    }
+
+    private fun transcribirEnCola(c: Context, audio: FloatArray, s: Sesion) {
         enCola.incrementAndGet()
         principal.post { actualizarEstado() }
         trabajador.execute {
             val limpio = try {
                 if (contexto == 0L) "" else {
                     val inicio = SystemClock.uptimeMillis()
-                    val bruto = WhisperNativo.transcribir(contexto, audio, idioma, indicacion(idioma), Cpu.hilos)
+                    val idioma = if (s.peticion.modo.traduce) "auto" else s.idioma
+                    val bruto = WhisperNativo.transcribir(
+                        contexto, audio, idioma, indicacion(s.idioma), Cpu.hilos, s.peticion.modo.traduce,
+                    )
                     Log.i("MotorDictado", "Tramo de ${audio.size / 16}ms en ${SystemClock.uptimeMillis() - inicio}ms: $bruto")
-                    Limpiador.limpiar(bruto, opciones)
+                    val opciones = if (s.peticion.modo.traduce) s.opciones.copy(espanol = false) else s.opciones
+                    Redaccion.aplicarVocabulario(Limpiador.limpiar(bruto, opciones), vocabulario)
                 }
             } catch (e: Throwable) {
                 Log.e("MotorDictado", "Error transcribiendo", e)
                 ""
             }
-            if (limpio.isNotEmpty()) ultimoTexto = (ultimoTexto + " " + limpio).takeLast(400)
+            if (limpio.isNotEmpty()) {
+                s.tramos += limpio
+                ultimoTexto = (ultimoTexto + " " + limpio).takeLast(400)
+            }
+            val acumulado = unirTramos(s.tramos)
             enCola.decrementAndGet()
             principal.post {
-                if (limpio.isNotEmpty()) destino.alTexto(limpio)
+                if (limpio.isNotEmpty()) {
+                    if (s.porTramos) s.oyente.alTexto(limpio) else s.oyente.alParcial(acumulado)
+                }
                 actualizarEstado()
             }
         }
     }
 
+    /** Hilo "whisper", después del último tramo: aplica el modo (si usa IA) y guarda en el historial. */
+    private fun finalizar(c: Context, s: Sesion) {
+        val crudo = unirTramos(s.tramos)
+        val p = s.peticion
+        val terminar = { final: String, aviso: String? ->
+            if (!p.soloCaptura && final.isNotBlank()) {
+                val duracion = SystemClock.uptimeMillis() - s.inicio
+                Thread { Historial(c).guardar(crudo, final, p.modo.clave, s.idioma, p.appOrigen, duracion) }.start()
+            }
+            s.redactando = false
+            s.oyente.alTerminar(Resultado(crudo, final, p.modo, aviso))
+            actualizarEstado()
+        }
+        if (crudo.isBlank() || !p.modo.usaIa || p.soloCaptura) {
+            principal.post { terminar(crudo, null) }
+            return
+        }
+        s.redactando = true
+        principal.post {
+            actualizarEstado()
+            MotorIA.aplicarModo(c, p.modo, crudo, p.textoPrevio) { final, aviso -> terminar(final, aviso) }
+        }
+    }
+
+    /** Une los tramos con los mismos espacios y mayúsculas que al escribirlos uno tras otro. */
+    private fun unirTramos(tramos: List<String>): String {
+        val sb = StringBuilder()
+        for (t in tramos) sb.append(Limpiador.unir(sb.toString(), t))
+        return sb.toString()
+    }
+
     /**
-     * Indicación inicial para Whisper: el final de lo ya escrito, para que mantenga el estilo y los nombres.
-     * Al empezar de cero se usa una frase bien puntuada, que lo anima a usar ¿? ¡! y comas.
+     * Indicación inicial para Whisper: el glosario personal y el final de lo ya escrito,
+     * para que mantenga el estilo y los nombres. Al empezar de cero se usa una frase bien puntuada.
      */
     private fun indicacion(idioma: String): String {
+        val glosario = Redaccion.glosario(vocabulario.map { it.first })
         val previo = ultimoTexto.trim()
-        if (previo.length > 20) {
-            val corte = previo.length - 220
+        val base = if (previo.length > 20) {
+            val corte = previo.length - 200
             val desde = if (corte <= 0) 0 else previo.indexOf(' ', corte).let { if (it < 0) corte else it + 1 }
-            return previo.substring(desde)
+            previo.substring(desde)
+        } else {
+            when (idioma) {
+                "es" -> "Hola, ¿qué tal? Muy bien, gracias. Hoy quiero contarte algo importante."
+                "en" -> "Hello, how are you? I'm fine, thanks. Today I want to tell you something."
+                else -> ""
+            }
         }
-        return when (idioma) {
-            "en" -> "Hello, how are you? I'm fine, thanks. Today I want to tell you something."
-            "auto" -> ""
-            else -> "Hola, ¿qué tal? Muy bien, gracias. Hoy quiero contarte algo importante."
-        }
+        return listOf(glosario, base).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
     private fun asegurarModelo(ruta: String): Boolean {
@@ -197,13 +280,15 @@ object MotorDictado {
     }
 
     private fun actualizarEstado() {
+        val s = sesion
         val nuevo = when {
             grabador != null && modeloListo != rutaPedida -> Estado.PREPARANDO
+            s?.redactando == true -> Estado.REDACTANDO
             enCola.get() > 0 -> Estado.TRANSCRIBIENDO
             grabador != null -> Estado.ESCUCHANDO
             else -> Estado.DETENIDO
         }
         estado = nuevo
-        oyente?.alCambiarEstado(nuevo)
+        s?.oyente?.alCambiarEstado(nuevo)
     }
 }

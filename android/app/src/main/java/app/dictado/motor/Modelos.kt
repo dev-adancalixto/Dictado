@@ -18,9 +18,9 @@ data class Modelo(
     val archivo: String,
     val megas: Int,
     val descripcion: String,
-) {
-    val url: String get() = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$archivo"
-}
+    val url: String = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$archivo",
+    val esIa: Boolean = false,
+)
 
 /** Modelos de Whisper disponibles: se descargan una vez y después todo funciona sin internet. */
 object Modelos {
@@ -35,9 +35,34 @@ object Modelos {
             "La mejor precisión. Lento: sólo para teléfonos de gama alta y textos donde cada palabra importa."),
     )
 
+    /** Modelos de lenguaje para los modos con IA (Mensaje, Correo, Notas…). Licencia Apache 2.0. */
+    const val IMPORTADO_IA = "importado-ia"
+    val listaIa = listOf(
+        Modelo("qwen15", "IA equilibrada (recomendada)", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1120,
+            "Reescribe bien en español. Un correo de 100 palabras tarda unos 5 a 15 segundos. Necesita 4 GB de RAM o más.",
+            url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            esIa = true),
+        Modelo("qwen05", "IA rápida", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 490,
+            "Tres veces más rápida, pero sigue peor las instrucciones y a veces cambia el sentido. Para teléfonos con poca memoria.",
+            url = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            esIa = true),
+    )
+
     fun carpeta(c: Context) = File(c.filesDir, "modelos").apply { mkdirs() }
     fun archivo(c: Context, m: Modelo) = File(carpeta(c), m.archivo)
     fun archivoImportado(c: Context) = File(carpeta(c), "importado.bin")
+    fun archivoImportadoIa(c: Context) = File(carpeta(c), "importado-ia.gguf")
+    fun hayImportadoIa(c: Context) = archivoImportadoIa(c).length() > 1_000_000
+    fun todos() = lista + listaIa
+
+    /** Modelo de IA elegido; si no está, cualquier otro instalado; null si no hay ninguno. */
+    fun rutaIa(c: Context): File? {
+        val elegido = Ajustes(c).modeloIa
+        if (elegido == IMPORTADO_IA && hayImportadoIa(c)) return archivoImportadoIa(c)
+        listaIa.firstOrNull { it.id == elegido && instalado(c, it) }?.let { return archivo(c, it) }
+        listaIa.firstOrNull { instalado(c, it) }?.let { return archivo(c, it) }
+        return if (hayImportadoIa(c)) archivoImportadoIa(c) else null
+    }
     fun instalado(c: Context, m: Modelo) = archivo(c, m).length() > 1_000_000
     fun hayImportado(c: Context) = archivoImportado(c).length() > 1_000_000
 
@@ -131,6 +156,21 @@ object Modelos {
         if (!parcial.renameTo(destino)) throw IOException("no se pudo guardar")
     }
 
+    /** Copia un modelo de IA .gguf elegido por la persona. */
+    fun importarIa(c: Context, uri: Uri) {
+        val destino = archivoImportadoIa(c)
+        val temporal = File(destino.path + ".parcial")
+        c.contentResolver.openInputStream(uri)?.use { entrada ->
+            temporal.outputStream().use { entrada.copyTo(it, 256 * 1024) }
+        } ?: throw IOException("no se pudo abrir el archivo")
+        val cabecera = temporal.inputStream().use { val b = ByteArray(4); it.read(b); String(b, Charsets.US_ASCII) }
+        if (cabecera != "GGUF") {
+            temporal.delete()
+            throw IOException("no es un modelo GGUF de llama.cpp")
+        }
+        if (!temporal.renameTo(destino)) throw IOException("no se pudo guardar")
+    }
+
     /** Copia un modelo .bin elegido por la persona (por ejemplo, pasado por USB). */
     fun importar(c: Context, uri: Uri) {
         val destino = archivoImportado(c)
@@ -148,7 +188,10 @@ object Modelos {
     }
 
     fun borrar(c: Context, id: String) {
-        if (id == IMPORTADO) archivoImportado(c).delete()
-        else lista.firstOrNull { it.id == id }?.let { archivo(c, it).delete() }
+        when (id) {
+            IMPORTADO -> archivoImportado(c).delete()
+            IMPORTADO_IA -> archivoImportadoIa(c).delete()
+            else -> todos().firstOrNull { it.id == id }?.let { archivo(c, it).delete() }
+        }
     }
 }

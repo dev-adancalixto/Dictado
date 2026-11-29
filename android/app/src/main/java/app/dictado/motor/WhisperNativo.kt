@@ -9,6 +9,13 @@ object WhisperNativo {
 
     external fun cargar(ruta: String): Long
     external fun liberar(ptr: Long)
-    external fun transcribir(ptr: Long, audio: FloatArray, idioma: String, indicacion: String, hilos: Int): String
+    external fun transcribir(
+        ptr: Long,
+        audio: FloatArray,
+        idioma: String,
+        indicacion: String,
+        hilos: Int,
+        traducir: Boolean,
+    ): String
     external fun infoSistema(): String
 }

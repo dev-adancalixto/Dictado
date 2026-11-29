@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/modo" android:title="Modo de escritura…" />
+    <item android:id="@+id/historial" android:title="Historial" />
+    <item android:id="@+id/modos" android:title="Mis modos" />
+    <item android:id="@+id/vocabulario" android:title="Vocabulario" />
     <item android:id="@+id/copiar" android:title="Copiar todo" />
     <item android:id="@+id/compartir" android:title="Compartir" />
     <item android:id="@+id/leer" android:title="Leer el último párrafo" />

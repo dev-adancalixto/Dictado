@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Dictado"
-include(":app")
+include(":app", ":ia")

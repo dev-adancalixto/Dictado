@@ -28,4 +28,5 @@ FetchContent_MakeAvailable(whisper)
 add_library(dictado SHARED dictado_jni.cpp)
 target_compile_options(dictado PRIVATE -O3)
 target_link_libraries(dictado PRIVATE whisper log)
-target_link_options(dictado PRIVATE -Wl,--gc-sections)
+# Oculta los símbolos de ggml para que no choquen con los de la biblioteca de IA (llama.cpp).
+target_link_options(dictado PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)

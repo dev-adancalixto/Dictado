@@ -34,6 +34,10 @@
             android:exported="true"
             android:label="Ajustes de Dictado" />
 
+        <activity android:name=".ui.HistorialActivity" android:exported="false" />
+        <activity android:name=".ui.ModosActivity" android:exported="false" />
+        <activity android:name=".ui.VocabularioActivity" android:exported="false" />
+
         <service
             android:name=".teclado.TecladoDictado"
             android:exported="true"

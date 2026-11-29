@@ -65,6 +65,24 @@
                 android:layout_height="wrap_content"
                 android:text="Importar un modelo .bin desde el teléfono" />
 
+            <!-- Paso 2b -->
+            <TextView style="@style/Seccion" android:text="IA PARA LOS MODOS (OPCIONAL)" />
+            <TextView
+                style="@style/Nota"
+                android:layout_marginBottom="8dp"
+                android:text="Hace funcionar los modos Mensaje, Correo, Notas, Formal y los tuyos, y la edición por voz. También funciona sin internet, dentro del teléfono. El modo Limpio no la necesita." />
+            <LinearLayout
+                android:id="@+id/modelosIa"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+            <Button
+                android:id="@+id/importarIa"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Importar un modelo .gguf desde el teléfono" />
+
             <!-- Paso 3 -->
             <TextView style="@style/Seccion" android:text="3 · TECLADO" />
             <LinearLayout style="@style/Tarjeta" android:orientation="vertical">
@@ -107,15 +125,10 @@
                     android:text="Idioma"
                     android:textColor="@color/tinta"
                     android:textSize="15sp" />
-                <RadioGroup
+                <Spinner
                     android:id="@+id/idioma"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-                    <RadioButton android:id="@+id/idiomaEs" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Español" />
-                    <RadioButton android:id="@+id/idiomaEn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="English" />
-                    <RadioButton android:id="@+id/idiomaAuto" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Detectar" />
-                </RadioGroup>
+                    android:layout_height="48dp" />
 
                 <TextView
                     android:id="@+id/pausaTexto"
@@ -159,6 +172,23 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Usar el micrófono de los audífonos Bluetooth" />
+            </LinearLayout>
+
+            <TextView style="@style/Seccion" android:text="DATOS" />
+            <LinearLayout style="@style/Tarjeta" android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Todo se guarda sólo en este teléfono."
+                    android:textColor="@color/tinta"
+                    android:textSize="15sp" />
+                <Button
+                    android:id="@+id/vaciarHistorial"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Vaciar historial" />
             </LinearLayout>
 
             <TextView

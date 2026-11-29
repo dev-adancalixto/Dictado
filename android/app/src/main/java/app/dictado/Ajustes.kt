@@ -11,7 +11,16 @@ class Ajustes(contexto: Context) {
         get() = p.getString("modelo", "small") ?: "small"
         set(v) = p.edit().putString("modelo", v).apply()
 
-    /** "es", "en" o "auto". */
+    var modeloIa: String
+        get() = p.getString("modeloIa", "qwen15") ?: "qwen15"
+        set(v) = p.edit().putString("modeloIa", v).apply()
+
+    /** Último modo elegido en la pantalla de ensayo. */
+    var modoEnsayo: String
+        get() = p.getString("modoEnsayo", "limpio") ?: "limpio"
+        set(v) = p.edit().putString("modoEnsayo", v).apply()
+
+    /** Código de idioma de Whisper ("es", "en", "pt"…) o "auto". */
     var idioma: String
         get() = p.getString("idioma", "es") ?: "es"
         set(v) = p.edit().putString("idioma", v).apply()
@@ -48,6 +57,6 @@ class Ajustes(contexto: Context) {
     fun opcionesLimpieza() = OpcionesLimpieza(
         quitarMuletillas = quitarMuletillas,
         puntuacionHablada = puntuacionHablada,
-        espanol = idioma != "en",
+        espanol = idioma == "es",
     )
 }

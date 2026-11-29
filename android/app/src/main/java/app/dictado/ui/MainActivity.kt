@@ -27,6 +27,8 @@ import androidx.core.view.WindowInsetsCompat
 import app.dictado.Ajustes
 import app.dictado.R
 import app.dictado.Sonido
+import app.dictado.datos.Modo
+import app.dictado.datos.RepoModos
 import app.dictado.motor.Limpiador
 import app.dictado.motor.MotorDictado
 import com.google.android.material.appbar.MaterialToolbar
@@ -44,6 +46,8 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
     private lateinit var aviso: LinearLayout
     private lateinit var avisoTexto: TextView
 
+    private lateinit var modo: Modo
+    private lateinit var barra: MaterialToolbar
     private var voz: TextToSpeech? = null
     private var vozLista = false
     private var reanudarTrasLeer = false
@@ -66,10 +70,16 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
         aviso = findViewById(R.id.aviso)
         avisoTexto = findViewById(R.id.avisoTexto)
 
-        val barra = findViewById<MaterialToolbar>(R.id.barra)
+        barra = findViewById(R.id.barra)
         barra.inflateMenu(R.menu.principal)
+        modo = RepoModos(this).obtener(ajustes.modoEnsayo) ?: RepoModos(this).predeterminado()
+        mostrarModo()
         barra.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.modo -> elegirModo()
+                R.id.historial -> startActivity(Intent(this, HistorialActivity::class.java))
+                R.id.modos -> startActivity(Intent(this, ModosActivity::class.java))
+                R.id.vocabulario -> startActivity(Intent(this, VocabularioActivity::class.java))
                 R.id.copiar -> copiar()
                 R.id.compartir -> compartir()
                 R.id.leer -> leerUltimo()
@@ -128,7 +138,29 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
 
     // ---------- Dictado ----------
 
+    private fun mostrarModo() {
+        barra.subtitle = "Modo: ${modo.nombre}"
+    }
+
+    private fun elegirModo() {
+        val modos = RepoModos(this).listar()
+        val actual = modos.indexOfFirst { it.clave == modo.clave }
+        AlertDialog.Builder(this)
+            .setTitle("Modo de escritura")
+            .setSingleChoiceItems(modos.map { it.nombre }.toTypedArray(), actual) { dialogo, i ->
+                modo = modos[i]
+                ajustes.modoEnsayo = modo.clave
+                mostrarModo()
+                dialogo.dismiss()
+            }
+            .show()
+    }
+
     private fun alternar() {
+        if (MotorDictado.estado == MotorDictado.Estado.REDACTANDO && MotorDictado.esOyente(this)) {
+            MotorDictado.cancelarRedaccion()
+            return
+        }
         if (MotorDictado.escuchando && MotorDictado.esOyente(this)) {
             detener()
             return
@@ -149,7 +181,7 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
         voz?.stop()
         val inicio = texto.selectionStart.coerceAtLeast(0)
         Sonido.empezar(this)
-        MotorDictado.iniciar(this, this, texto.text.substring(0, inicio))
+        MotorDictado.iniciar(this, this, MotorDictado.Peticion(modo, texto.text.substring(0, inicio), null))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -169,11 +201,22 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
         this.texto.setSelection(inicio + insertar.length)
     }
 
+    override fun alParcial(texto: String) {
+        estado.text = "«${texto.takeLast(160)}»"
+    }
+
+    override fun alTerminar(resultado: MotorDictado.Resultado) {
+        if (resultado.modo.usaIa && resultado.final.isNotBlank()) alTexto(resultado.final)
+        resultado.aviso?.let { estado.text = it }
+    }
+
     override fun alCambiarEstado(estado: MotorDictado.Estado) {
         val escuchando = MotorDictado.esOyente(this) && MotorDictado.escuchando
         this.estado.text = when (estado) {
             MotorDictado.Estado.PREPARANDO -> "Cargando el modelo de voz…"
-            MotorDictado.Estado.ESCUCHANDO -> "Escuchando… el texto aparece en cada pausa"
+            MotorDictado.Estado.ESCUCHANDO ->
+                if (modo.usaIa) "Escuchando (${modo.nombre})… toca Detener para redactar" else "Escuchando… el texto aparece en cada pausa"
+            MotorDictado.Estado.REDACTANDO -> "Redactando con IA… toca para cancelar"
             MotorDictado.Estado.TRANSCRIBIENDO -> if (escuchando) "Escribiendo… puedes seguir hablando" else "Escribiendo lo último…"
             MotorDictado.Estado.DETENIDO -> "${contarPalabras()} palabras"
         }
