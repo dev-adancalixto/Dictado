@@ -6,9 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import app.dictado.Ajustes
+import app.dictado.Registro
 import app.dictado.datos.Historial
 import app.dictado.datos.Modo
 import app.dictado.datos.RepoVocabulario
@@ -53,6 +53,9 @@ object MotorDictado {
     /** Estado de un dictado, desde que se pulsa el micrófono hasta que termina de procesarse. */
     private class Sesion(val peticion: Peticion, val oyente: Oyente, val idioma: String, val opciones: OpcionesLimpieza) {
         val tramos = mutableListOf<String>()   // sólo desde el hilo "whisper"
+        /** Toda la grabación (hasta 60 s), por si el detector de voz no encontró nada: red de seguridad. */
+        val audioCompleto = ArrayList<ShortArray>()
+        var muestras = 0
         val inicio = SystemClock.uptimeMillis()
         @Volatile var redactando = false
         val porTramos: Boolean get() = !peticion.modo.usaIa && !peticion.soloCaptura
@@ -130,13 +133,25 @@ object MotorDictado {
             }
         }
 
-        val segmentador = Segmentador(pausaMs = ajustes.pausaMs) { audio -> transcribirEnCola(app, audio, nueva) }
+        Registro.i(
+            "MotorDictado",
+            "Inicio: modo=${peticion.modo.clave}, idioma=${nueva.idioma}, modelo=${java.io.File(ruta).name} " +
+                "(${java.io.File(ruta).length() / 1_000_000} MB), pausa=${ajustes.pausaMs} ms, bluetooth=${ajustes.bluetooth}",
+        )
+        val segmentador = Segmentador(pausaMs = ajustes.pausaMs) { audio ->
+            Registro.i("MotorDictado", "Tramo de voz detectado: ${audio.size / 16} ms")
+            transcribirEnCola(app, audio, nueva)
+        }
         var ultimoNivel = 0L
         val nuevo = Grabador(
             app,
             ajustes.bluetooth,
             alAudio = { bufer, n ->
                 segmentador.alimentar(bufer, n)
+                if (nueva.muestras < Segmentador.FRECUENCIA * 60) {
+                    nueva.audioCompleto += bufer.copyOf(n)
+                    nueva.muestras += n
+                }
                 val ahora = SystemClock.uptimeMillis()
                 if (ahora - ultimoNivel > 70) {
                     ultimoNivel = ahora
@@ -148,9 +163,16 @@ object MotorDictado {
                 // Hilo del grabador: se entrega el último tramo y después se cierra la sesión,
                 // en orden, detrás de las transcripciones pendientes.
                 segmentador.vaciar()
+                Registro.i(
+                    "MotorDictado",
+                    "Fin de grabación: nivel máximo=%.4f, ruido=%.4f, tramos=%d".format(
+                        segmentador.maxRms, segmentador.ruidoFondo, segmentador.tramosEntregados,
+                    ),
+                )
                 trabajador.execute { finalizar(app, nueva) }
             },
             alError = { mensaje ->
+                Registro.e("MotorDictado", "Error del micrófono: $mensaje")
                 principal.post {
                     if (sesion === nueva) {
                         oyente.alError(mensaje)
@@ -180,21 +202,7 @@ object MotorDictado {
         enCola.incrementAndGet()
         principal.post { actualizarEstado() }
         trabajador.execute {
-            val limpio = try {
-                if (contexto == 0L) "" else {
-                    val inicio = SystemClock.uptimeMillis()
-                    val idioma = if (s.peticion.modo.traduce) "auto" else s.idioma
-                    val bruto = WhisperNativo.transcribir(
-                        contexto, audio, idioma, indicacion(s.idioma), Cpu.hilos, s.peticion.modo.traduce,
-                    )
-                    Log.i("MotorDictado", "Tramo de ${audio.size / 16}ms en ${SystemClock.uptimeMillis() - inicio}ms: $bruto")
-                    val opciones = if (s.peticion.modo.traduce) s.opciones.copy(espanol = false) else s.opciones
-                    Redaccion.aplicarVocabulario(Limpiador.limpiar(bruto, opciones), vocabulario)
-                }
-            } catch (e: Throwable) {
-                Log.e("MotorDictado", "Error transcribiendo", e)
-                ""
-            }
+            val limpio = transcribir(audio, s)
             if (limpio.isNotEmpty()) {
                 s.tramos += limpio
                 ultimoTexto = (ultimoTexto + " " + limpio).takeLast(400)
@@ -210,9 +218,64 @@ object MotorDictado {
         }
     }
 
+    /** Hilo "whisper": Whisper + limpieza + vocabulario de un trozo de audio. */
+    private fun transcribir(audio: FloatArray, s: Sesion): String = try {
+        if (contexto == 0L) {
+            Registro.e("MotorDictado", "No hay modelo de voz cargado; se descarta el tramo")
+            ""
+        } else {
+            val inicio = SystemClock.uptimeMillis()
+            val idioma = if (s.peticion.modo.traduce) "auto" else s.idioma
+            val bruto = WhisperNativo.transcribir(
+                contexto, amplificar(audio), idioma, indicacion(s.idioma), Cpu.hilos, s.peticion.modo.traduce,
+            )
+            val opciones = if (s.peticion.modo.traduce) s.opciones.copy(espanol = false) else s.opciones
+            val limpio = Redaccion.aplicarVocabulario(Limpiador.limpiar(bruto, opciones), vocabulario)
+            Registro.i(
+                "MotorDictado",
+                "Whisper: ${audio.size / 16} ms de audio en ${SystemClock.uptimeMillis() - inicio} ms → «${bruto.trim()}»" +
+                    if (limpio.isEmpty() && bruto.isNotBlank()) " (descartado por la limpieza)" else "",
+            )
+            limpio
+        }
+    } catch (e: Throwable) {
+        Registro.e("MotorDictado", "Error transcribiendo", e)
+        ""
+    }
+
+    /** Sube el volumen si el micrófono llega muy bajo (habitual en algunos teléfonos), sin saturar. */
+    private fun amplificar(audio: FloatArray): FloatArray {
+        var pico = 0f
+        for (x in audio) { val a = kotlin.math.abs(x); if (a > pico) pico = a }
+        if (pico <= 0.001f || pico >= 0.3f) return audio
+        val ganancia = (0.6f / pico).coerceAtMost(25f)
+        return FloatArray(audio.size) { audio[it] * ganancia }
+    }
+
     /** Hilo "whisper", después del último tramo: aplica el modo (si usa IA) y guarda en el historial. */
     private fun finalizar(c: Context, s: Sesion) {
+        if (s.tramos.isEmpty() && s.muestras > Segmentador.FRECUENCIA / 2) {
+            // Red de seguridad: el detector no encontró voz; se transcribe la grabación completa.
+            Registro.i("MotorDictado", "El detector no separó tramos; se transcribe toda la grabación (${s.muestras / 16} ms)")
+            val todo = FloatArray(s.muestras)
+            var i = 0
+            for (trozo in s.audioCompleto) for (m in trozo) todo[i++] = m / 32768f
+            val paso = Segmentador.FRECUENCIA * 28
+            var desde = 0
+            while (desde < todo.size) {
+                val trozo = todo.copyOfRange(desde, minOf(todo.size, desde + paso))
+                val limpio = transcribir(trozo, s)
+                if (limpio.isNotEmpty()) s.tramos += limpio
+                desde += paso
+            }
+            if (s.porTramos && s.tramos.isNotEmpty()) {
+                val texto = unirTramos(s.tramos)
+                principal.post { s.oyente.alTexto(texto) }
+            }
+        }
+        s.audioCompleto.clear()
         val crudo = unirTramos(s.tramos)
+        Registro.i("MotorDictado", "Resultado (${s.tramos.size} tramos): «$crudo»")
         val p = s.peticion
         val terminar = { final: String, aviso: String? ->
             if (!p.soloCaptura && final.isNotBlank()) {
@@ -271,11 +334,16 @@ object MotorDictado {
             modeloListo = null
         }
         val inicio = SystemClock.uptimeMillis()
-        contexto = runCatching { WhisperNativo.cargar(ruta) }.getOrDefault(0L)
-        if (contexto == 0L) return false
+        contexto = runCatching { WhisperNativo.cargar(ruta) }
+            .onFailure { Registro.e("MotorDictado", "Fallo al cargar el modelo de voz", it) }
+            .getOrDefault(0L)
+        if (contexto == 0L) {
+            Registro.e("MotorDictado", "No se pudo cargar el modelo de voz: $ruta")
+            return false
+        }
         rutaCargada = ruta
         modeloListo = ruta
-        Log.i("MotorDictado", "Modelo cargado en ${SystemClock.uptimeMillis() - inicio}ms: ${WhisperNativo.infoSistema()}")
+        Registro.i("MotorDictado", "Modelo de voz cargado en ${SystemClock.uptimeMillis() - inicio} ms · ${WhisperNativo.infoSistema().trim()}")
         return true
     }
 

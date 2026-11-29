@@ -208,6 +208,9 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
     override fun alTerminar(resultado: MotorDictado.Resultado) {
         if (resultado.modo.usaIa && resultado.final.isNotBlank()) alTexto(resultado.final)
         resultado.aviso?.let { estado.text = it }
+        if (resultado.crudo.isBlank()) {
+            estado.text = "No se oyó ninguna frase. Si hablaste, ve a Ajustes → Diagnóstico → «Probar el motor»."
+        }
     }
 
     override fun alCambiarEstado(estado: MotorDictado.Estado) {
@@ -231,6 +234,7 @@ class MainActivity : AppCompatActivity(), MotorDictado.Oyente {
 
     override fun alError(mensaje: String) {
         estado.text = mensaje
+        Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 

@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import app.dictado.Registro
 import kotlin.concurrent.thread
 
 /**
@@ -53,15 +54,24 @@ class Grabador(
             return
         }
         microBluetooth?.let { grabadora.setPreferredDevice(it) }
+        Registro.i(
+            "Grabador",
+            "Micrófono abierto: fuente=${if (microBluetooth != null) "Bluetooth (${microBluetooth.productName})" else "teléfono"}, " +
+                "búfer=$tamano, estado=${grabadora.state}",
+        )
 
         activo = true
         hilo = thread(name = "grabador", priority = Thread.MAX_PRIORITY) {
             val bufer = ShortArray(1024)
+            var leidas = 0L
             try {
                 grabadora.startRecording()
+                Registro.i("Grabador", "Grabando (recordingState=${grabadora.recordingState})")
                 while (activo) {
                     val n = grabadora.read(bufer, 0, bufer.size)
                     if (n > 0) {
+                        if (leidas == 0L) Registro.i("Grabador", "Primeras muestras recibidas: $n")
+                        leidas += n
                         alAudio(bufer, n)
                     } else if (n < 0) {
                         alError("Se perdió el acceso al micrófono.")
@@ -69,9 +79,10 @@ class Grabador(
                     }
                 }
             } catch (e: Exception) {
-                Log.e("Grabador", "Error grabando", e)
+                Registro.e("Grabador", "Error grabando", e)
                 alError("Error del micrófono: ${e.message}")
             } finally {
+                Registro.i("Grabador", "Grabación terminada: ${leidas / 16000.0} s de audio")
                 runCatching { grabadora.stop() }
                 grabadora.release()
                 desactivarBluetooth()
@@ -94,7 +105,7 @@ class Grabador(
             bluetoothActivo = true
             audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type in tipos }
         } catch (e: Exception) {
-            Log.w("Grabador", "No se pudo usar el micrófono Bluetooth", e)
+            Registro.e("Grabador", "No se pudo usar el micrófono Bluetooth", e)
             null
         }
     }

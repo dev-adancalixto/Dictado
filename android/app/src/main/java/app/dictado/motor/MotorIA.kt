@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
+import app.dictado.Registro
 import app.dictado.datos.Modo
 import app.dictado.ia.IANativa
 import java.util.concurrent.Executors
@@ -101,11 +101,11 @@ object MotorIA {
                 } else {
                     val inicio = SystemClock.uptimeMillis()
                     val salida = IANativa.generar(actual, sistema, usuario, maxFichas)
-                    Log.i("MotorIA", "Generado en ${SystemClock.uptimeMillis() - inicio}ms")
+                    Registro.i("MotorIA", "Generado en ${SystemClock.uptimeMillis() - inicio} ms (${salida.length} caracteres)")
                     if (salida.isEmpty()) null to "La IA no terminó (cancelada o texto demasiado largo)." else salida to null
                 }
             } catch (e: Throwable) {
-                Log.e("MotorIA", "Error de IA", e)
+                Registro.e("MotorIA", "Error de IA", e)
                 null to "Error de la IA: ${e.message}"
             }
             principal.post {
@@ -122,7 +122,7 @@ object MotorIA {
         actual = IANativa.cargar(ruta, Cpu.hilos, 4096)
         if (actual == 0L) return false
         rutaCargada = ruta
-        Log.i("MotorIA", "Modelo de IA cargado en ${SystemClock.uptimeMillis() - inicio}ms")
+        Registro.i("MotorIA", "Modelo de IA cargado en ${SystemClock.uptimeMillis() - inicio} ms")
         return true
     }
 

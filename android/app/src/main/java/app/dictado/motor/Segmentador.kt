@@ -42,6 +42,13 @@ class Segmentador(
 
     val estaHablando: Boolean get() = hablando
 
+    /** Para el diagnóstico: el nivel más alto oído, el ruido de fondo estimado y los tramos entregados. */
+    var maxRms = 0f
+        private set
+    val ruidoFondo: Float get() = ruido
+    var tramosEntregados = 0
+        private set
+
     fun alimentar(muestras: ShortArray, n: Int = muestras.size) {
         for (i in 0 until n) {
             marcoActual[llenado++] = muestras[i] / 32768f
@@ -78,7 +85,9 @@ class Segmentador(
         val subida = if (hablando) 0.002f else 0.01f
         ruido = if (rms < ruido) ruido * 0.8f + rms * 0.2f else ruido + (rms - ruido) * subida
         ruido = ruido.coerceIn(0.0008f, 0.2f)
-        val esVoz = rms > max(ruido * 2.5f + 0.004f, 0.009f)
+        if (rms > maxRms) maxRms = rms
+        // Umbral bajo a propósito: en muchos teléfonos el micrófono de reconocimiento llega con poco volumen.
+        val esVoz = rms > max(ruido * 2.2f + 0.002f, 0.0035f)
 
         if (!hablando) {
             previos.addLast(m)
@@ -120,6 +129,7 @@ class Segmentador(
         if (marcosVozEnTramo >= VOZ_MINIMA && tramo.isNotEmpty()) {
             val audio = FloatArray(tramo.size * MARCO)
             tramo.forEachIndexed { i, marco -> marco.copyInto(audio, i * MARCO) }
+            tramosEntregados++
             alSegmento(audio)
         }
         tramo.clear()

@@ -23,6 +23,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import app.dictado.Ajustes
 import app.dictado.R
+import app.dictado.Registro
+import app.dictado.datos.RepoModos
+import app.dictado.motor.MotorDictado
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Handler
+import android.os.Looper
 import app.dictado.datos.Historial
 import app.dictado.motor.Cpu
 import app.dictado.motor.Modelo
@@ -110,8 +117,66 @@ class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
 
+        findViewById<Button>(R.id.probar).setOnClickListener { probarMotor() }
+        findViewById<Button>(R.id.copiarRegistro).setOnClickListener {
+            val texto = "Dictado ${packageManager.getPackageInfo(packageName, 0).versionName} · " +
+                "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
+                Registro.texto()
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Registro de Dictado", texto))
+            Toast.makeText(this, "Registro copiado. Pégalo en el chat.", Toast.LENGTH_SHORT).show()
+        }
+
         configurarOpciones()
         construirModelos()
+    }
+
+    /** Graba 5 segundos con el motor real y muestra en pantalla qué pasó en cada paso. */
+    private fun probarMotor() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pedirMicrofono.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        val boton = findViewById<Button>(R.id.probar)
+        val nivel = findViewById<ProgressBar>(R.id.nivelPrueba)
+        val registro = findViewById<TextView>(R.id.registro)
+        Registro.vaciar()
+        Registro.i("Prueba", "Habla durante 5 segundos…")
+        registro.text = Registro.texto()
+        boton.isEnabled = false
+        boton.text = "Habla ahora…"
+        val oyente = object : MotorDictado.Oyente {
+            override fun alCambiarEstado(estado: MotorDictado.Estado) {
+                Registro.i("Prueba", "Estado: $estado")
+                registro.text = Registro.texto()
+            }
+            override fun alNivel(n: Float) { nivel.progress = (n * 100).toInt() }
+            override fun alTexto(texto: String) {}
+            override fun alParcial(texto: String) { registro.text = Registro.texto() }
+            override fun alTerminar(resultado: MotorDictado.Resultado) {
+                Registro.i("Prueba", if (resultado.crudo.isBlank()) "Terminado SIN texto." else "Terminado. Texto: «${resultado.crudo}»")
+                registro.text = Registro.texto()
+                boton.isEnabled = true
+                boton.text = "Probar el motor"
+                nivel.progress = 0
+            }
+            override fun alError(mensaje: String) {
+                Registro.e("Prueba", mensaje)
+                registro.text = Registro.texto()
+                boton.isEnabled = true
+                boton.text = "Probar el motor"
+            }
+        }
+        MotorDictado.iniciar(
+            this, oyente,
+            MotorDictado.Peticion(RepoModos(this).predeterminado(), "", null, soloCaptura = true),
+        )
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (MotorDictado.esOyente(oyente) && MotorDictado.escuchando) {
+                boton.text = "Procesando…"
+                MotorDictado.detener()
+            }
+            registro.text = Registro.texto()
+        }, 5000)
     }
 
     override fun onResume() {
