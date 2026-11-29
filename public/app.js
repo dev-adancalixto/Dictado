@@ -340,13 +340,16 @@ function leerUltimo(reanudar = false) {
 
 // ---------- Reconocimiento de voz ----------
 const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+// En Chrome para Android el modo continuo repite y acumula frases. Ahí se escucha
+// una frase por sesión y se reinicia enseguida, que es la solución habitual.
+const ES_ANDROID = /Android/i.test(navigator.userAgent);
 let rec = null;
 let ultimoFinal = { texto: "", t: 0 };
 
 function crearReconocedor() {
   const r = new Reconocedor();
   r.lang = estado.idioma;
-  r.continuous = true;
+  r.continuous = !ES_ANDROID;
   r.interimResults = true;
   r.maxAlternatives = 1;
 
@@ -380,7 +383,7 @@ function crearReconocedor() {
   r.onend = () => {
     estado.provisional = "";
     pintar();
-    if (estado.escuchando && !estado.hablando) setTimeout(iniciarReconocimiento, 250);
+    if (estado.escuchando && !estado.hablando) setTimeout(iniciarReconocimiento, ES_ANDROID ? 50 : 250);
   };
   return r;
 }

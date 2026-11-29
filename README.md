@@ -40,14 +40,23 @@ npm start
 
 Abre http://localhost:3000 en **Chrome, Edge o Safari**. Firefox no tiene reconocimiento de voz.
 
-### Usarlo en el celular
+### Usarlo en Android
 
-Para usar el micrófono, el navegador exige **HTTPS** (o `localhost`). Tienes dos opciones:
+Para usar el micrófono, el navegador exige **HTTPS**. La forma más sencilla es publicarla gratis en Render:
 
-1. **Desplegarlo** en un servicio con HTTPS, como Render, Railway o Fly.io. Configura `ANTHROPIC_API_KEY` y **también `APP_TOKEN`** con un código que sólo tú conozcas, para que nadie más gaste tu saldo. La app te lo pedirá una vez.
-2. **Túnel temporal** desde tu computadora (por ejemplo `cloudflared tunnel --url http://localhost:3000`). Abre la URL HTTPS que te dé en el móvil.
+1. Entra a https://render.com con tu cuenta de GitHub.
+2. **New → Blueprint** y elige este repositorio (y la rama donde está el código). Render lee `render.yaml`.
+3. Te pedirá dos valores:
+   - `ANTHROPIC_API_KEY`: tu clave de API.
+   - `APP_TOKEN`: un código que sólo tú conozcas, para que nadie más gaste tu saldo.
+4. Cuando termine, abre la URL `https://dictado-xxxx.onrender.com` en **Chrome para Android**, acepta el permiso de micrófono y escribe tu código.
+5. Menú ⋮ → **Añadir a pantalla de inicio** para tenerla como app.
 
-Desde el menú del navegador, «Añadir a pantalla de inicio» la deja como una app.
+En el plan gratuito, el servidor se duerme tras 15 minutos sin uso; la primera petición después tarda unos 30 a 60 segundos.
+
+En Android, el reconocimiento escucha frase por frase y se reinicia solo. Es posible que oigas el sonido del sistema al reiniciarse. Si te molesta, baja el volumen de notificaciones.
+
+**Alternativa sin publicar**: arráncala en tu PC (`npm start`) y crea un túnel HTTPS temporal con `cloudflared tunnel --url http://localhost:3000`. Abre en el teléfono la URL que te dé.
 
 ## Variables de entorno
 

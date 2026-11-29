@@ -1,0 +1,13 @@
+# Despliegue en Render (https://render.com): New > Blueprint > elige este repositorio.
+services:
+  - type: web
+    name: dictado
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: APP_TOKEN
+        sync: false
