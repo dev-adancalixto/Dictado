@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dictado</title>
+  <meta name="description" content="Dictado por voz con puntuación precisa asistida por IA">
+  <meta name="theme-color" content="#101418">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Dictado</h1>
+    <div class="ajustes">
+      <div class="segmento" role="radiogroup" aria-label="Modo de escritura">
+        <button type="button" data-modo="fiel" role="radio" title="Tus palabras exactas, sólo con puntuación y sin muletillas">Fiel</button>
+        <button type="button" data-modo="pulido" role="radio" title="Tu voz, con gramática corregida y lista para publicar">Pulido</button>
+      </div>
+      <select id="idioma" aria-label="Idioma">
+        <option value="es-MX">Español (MX)</option>
+        <option value="es-ES">Español (ES)</option>
+        <option value="es-US">Español (US)</option>
+        <option value="es-AR">Español (AR)</option>
+        <option value="es-CO">Español (CO)</option>
+        <option value="en-US">English (US)</option>
+      </select>
+      <button type="button" id="btn-conducir" class="chip" aria-pressed="false" title="Interfaz mínima con botón gigante y avisos por sonido">Modo conducción</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="aviso" class="aviso" hidden></div>
+
+    <article id="documento" class="documento" aria-live="polite" aria-label="Texto dictado"></article>
+    <textarea id="editor" class="documento editor" hidden aria-label="Editar texto"></textarea>
+
+    <p class="estado"><span id="estado">Listo para dictar</span> · <span id="contador">0 palabras</span></p>
+  </main>
+
+  <footer class="controles">
+    <div class="acciones">
+      <button type="button" id="btn-editar">Editar</button>
+      <button type="button" id="btn-deshacer" disabled>Deshacer</button>
+      <button type="button" id="btn-leer" title="Lee en voz alta el último párrafo">Leer último</button>
+      <button type="button" id="btn-revisar" title="La IA revisa todo el documento">Revisión final</button>
+      <button type="button" id="btn-copiar">Copiar</button>
+      <button type="button" id="btn-descargar">Descargar</button>
+      <button type="button" id="btn-limpiar" class="peligro">Nuevo</button>
+    </div>
+    <button type="button" id="btn-mic" class="mic" aria-pressed="false" aria-label="Empezar a dictar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z"/></svg>
+      <span id="mic-texto">Dictar</span>
+    </button>
+  </footer>
+
+  <details class="ayuda">
+    <summary>Comandos de voz</summary>
+    <ul>
+      <li><b>“punto”, “coma”, “dos puntos”, “entre comillas”, “abre paréntesis”…</b> insertan el signo.</li>
+      <li><b>“punto y aparte” / “nuevo párrafo”</b> inicia un párrafo.</li>
+      <li><b>“borra eso”</b> elimina lo último que dijiste.</li>
+      <li><b>“léeme lo último”</b> lee en voz alta el último párrafo.</li>
+      <li><b>“detén el dictado”</b> deja de escuchar.</li>
+      <li>Si te corriges (“no, mejor dicho…”), la IA conserva sólo la versión corregida.</li>
+    </ul>
+  </details>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

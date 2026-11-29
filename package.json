@@ -1,0 +1,25 @@
+{
+  "name": "dictado",
+  "version": "1.0.0",
+  "description": "Dictado por voz con puntuación precisa asistida por IA",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dev-adancalixto/Dictado.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/dev-adancalixto/Dictado/issues"
+  },
+  "homepage": "https://github.com/dev-adancalixto/Dictado#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  }
+}
