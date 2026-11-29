@@ -1,0 +1,30 @@
+feature,area,priority,original,clone,notes
+Teclado del sistema para dictar en cualquier app,teclado,must,yes,yes,TecladoDictado (InputMethodService)
+Transcripción en el dispositivo sin internet,motor,must,yes,yes,whisper.cpp v1.9.6; Utter lo ofrece como opción local
+Texto limpio: puntuación y sin muletillas,motor,must,yes,yes,Whisper + Limpiador
+Insertar en el cursor con espacios y mayúsculas correctos,teclado,must,yes,yes,Limpiador.unir
+Modos de salida seleccionables (Limpio / Mensaje / Correo / Notas),modos,must,yes,no,selector de modo en el teclado
+Modos personalizados con instrucciones propias,modos,must,yes,no,necesita IA local para instrucciones libres
+Historial de dictados con texto crudo y final,historial,must,yes,no,
+Reaplicar otro estilo sin volver a grabar,modos,must,yes,no,reemplaza el último insertado
+Más de 100 idiomas,motor,must,yes,partial,Whisper los soporta; la UI ofrece es / en / auto
+Editar el texto seleccionado con una instrucción hablada,edición,should,yes,no,necesita IA local
+Usar el contexto del campo (texto alrededor o seleccionado) en el prompt,modos,should,yes,partial,el contexto ya se pasa a Whisper como indicación
+Recordar el último modo por app,modos,should,yes,no,ModoPorApp
+Notas estructuradas en Markdown desde una nota de voz larga,modos,should,yes,no,modo Notas
+Vocabulario personal (nombres y jerga),motor,should,guess,no,hint a Whisper + reemplazos
+Pantalla de documento largo,app,should,partial,yes,MainActivity (ensayo)
+Mantener pulsado para hablar,teclado,should,yes,no,en Mac es un atajo; en el teclado sería mantener pulsado el micrófono
+Micrófono de audífonos Bluetooth,teclado,should,no,yes,añadido nuestro para manejar
+Comandos de puntuación hablados,motor,should,unknown,yes,opcional en Ajustes
+Formato automático según la app (correo / chat),modos,could,planned,no,petición del feature board marcada planned
+Traducir al dictar,modos,could,yes,no,Utter Android (com.arran.dicta) tiene Translate; Whisper puede traducir al inglés
+Teclado QWERTY completo con emojis,teclado,could,yes,no,sólo en la app Android homónima; se usa el teclado normal con el botón ⌨
+Leer en voz alta,app,could,no,yes,añadido nuestro
+Exportar o compartir dictados,historial,could,yes,partial,compartir en la pantalla de ensayo
+Transcripción en la nube (GPT-4o),motor,could,yes,skip,contradice el requisito sin internet
+Traer tu propia clave de API (BYOK),motor,could,yes,skip,contradice el requisito sin internet
+Sincronización por iCloud,historial,could,yes,skip,infraestructura de Apple; un solo dispositivo
+Notas de reuniones,reuniones,could,yes,skip,otro producto fuera del bucle de dictado
+Suscripción Pro,pagos,could,yes,skip,uso personal
+Atajos globales de Mac,plataforma,could,yes,skip,otra plataforma; Windows se tratará aparte
