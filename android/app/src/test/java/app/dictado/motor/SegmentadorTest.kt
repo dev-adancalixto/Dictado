@@ -95,4 +95,14 @@ class SegmentadorTest {
         assertEquals(1, tramos.size)
         assertTrue(tramos[0].size.toDouble() / f > 2.0)
     }
+
+    @Test fun detectaVozMuyBaja() {
+        // Micrófonos de reconocimiento sin ganancia: la voz llega con amplitud de 0,008 (antes no se detectaba).
+        val tramos = mutableListOf<FloatArray>()
+        val s = Segmentador(pausaMs = 800) { tramos += it }
+        s.alimentar(ruido(1000, amplitud = 0.0005))
+        s.alimentar(habla(2000, amplitud = 0.008))
+        s.alimentar(ruido(1200, amplitud = 0.0005, semilla = 4))
+        assertEquals(1, tramos.size)
+    }
 }
