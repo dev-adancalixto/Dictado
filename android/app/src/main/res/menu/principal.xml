@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/copiar" android:title="Copiar todo" />
+    <item android:id="@+id/compartir" android:title="Compartir" />
+    <item android:id="@+id/leer" android:title="Leer el último párrafo" />
+    <item android:id="@+id/nuevo" android:title="Documento nuevo" />
+    <item android:id="@+id/ajustes" android:title="Ajustes y teclado" />
+</menu>

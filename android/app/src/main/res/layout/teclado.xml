@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/teclado"
+    android:orientation="vertical"
+    android:paddingHorizontal="6dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@+id/estado"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:textColor="@color/tenue"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/ultimo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="start"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="12dp"
+        android:textColor="@color/tinta"
+        android:textSize="15sp" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="128dp">
+
+        <View
+            android:id="@+id/halo"
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:layout_gravity="center"
+            android:alpha="0.22"
+            android:background="@drawable/halo" />
+
+        <ImageButton
+            android:id="@+id/mic"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:layout_gravity="center"
+            android:background="@drawable/circulo_acento"
+            android:contentDescription="@string/microfono"
+            android:scaleType="center"
+            android:src="@drawable/ic_mic"
+            android:tint="@color/acento_tinta" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/cambiar"
+            style="@style/Tecla"
+            android:contentDescription="@string/cambiar_teclado"
+            android:src="@drawable/ic_teclado" />
+
+        <ImageButton
+            android:id="@+id/deshacer"
+            style="@style/Tecla"
+            android:contentDescription="@string/deshacer"
+            android:src="@drawable/ic_deshacer" />
+
+        <Button
+            android:id="@+id/espacio"
+            style="@style/Tecla"
+            android:layout_weight="2.6"
+            android:text="@string/espacio"
+            android:textAllCaps="false"
+            android:textColor="@color/tinta"
+            android:textSize="15sp" />
+
+        <ImageButton
+            android:id="@+id/borrar"
+            style="@style/Tecla"
+            android:contentDescription="@string/borrar"
+            android:src="@drawable/ic_borrar" />
+
+        <ImageButton
+            android:id="@+id/intro"
+            style="@style/Tecla"
+            android:contentDescription="@string/intro"
+            android:src="@drawable/ic_enter" />
+    </LinearLayout>
+</LinearLayout>

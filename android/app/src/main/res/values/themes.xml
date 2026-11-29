@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema.Dictado" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/acento</item>
+        <item name="colorOnPrimary">@color/acento_tinta</item>
+        <item name="colorPrimaryContainer">@color/acento</item>
+        <item name="colorOnPrimaryContainer">@color/acento_tinta</item>
+        <item name="colorSecondary">@color/acento</item>
+        <item name="colorSurface">@color/superficie</item>
+        <item name="colorOnSurface">@color/tinta</item>
+        <item name="android:colorBackground">@color/fondo</item>
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:textColorPrimary">@color/tinta</item>
+        <item name="android:textColorSecondary">@color/tenue</item>
+    </style>
+</resources>

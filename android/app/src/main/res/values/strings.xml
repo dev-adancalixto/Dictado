@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dictado</string>
+    <string name="teclado_nombre">Dictado (voz)</string>
+    <string name="subtipo_es">Dictado por voz</string>
+    <string name="dictar">Dictar</string>
+    <string name="detener">Detener</string>
+    <string name="pista_ensayo">Pulsa «Dictar» y habla. Tus frases aparecerán aquí, puntuadas y limpias.</string>
+    <string name="cambiar_teclado">Cambiar de teclado</string>
+    <string name="deshacer">Deshacer último dictado</string>
+    <string name="borrar">Borrar</string>
+    <string name="intro">Intro</string>
+    <string name="espacio">espacio</string>
+    <string name="microfono">Micrófono</string>
+</resources>

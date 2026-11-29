@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo">#101418</color>
+    <color name="superficie">#171C21</color>
+    <color name="tinta">#E8E6E1</color>
+    <color name="tenue">#8D949B</color>
+    <color name="borde">#2A3138</color>
+    <color name="acento">#F97316</color>
+    <color name="acento_tinta">#101418</color>
+    <color name="teclado">#161B20</color>
+    <color name="tecla">#232A31</color>
+    <color name="tecla_pulsada">#323A43</color>
+    <color name="exito">#4ADE80</color>
+</resources>

@@ -1,0 +1,266 @@
+package app.dictado.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import app.dictado.Ajustes
+import app.dictado.R
+import app.dictado.motor.Cpu
+import app.dictado.motor.Modelo
+import app.dictado.motor.Modelos
+import app.dictado.motor.WhisperNativo
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.materialswitch.MaterialSwitch
+import kotlin.concurrent.thread
+
+/** Configuración paso a paso: micrófono, modelo de voz, teclado y opciones. */
+class AjustesActivity : AppCompatActivity(), Modelos.Oyente {
+
+    private lateinit var ajustes: Ajustes
+    private val filas = mutableMapOf<String, View>()
+
+    private val pedirMicrofono = registerForActivityResult(ActivityResultContracts.RequestPermission()) { actualizar() }
+
+    private val elegirArchivo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Toast.makeText(this, "Importando modelo…", Toast.LENGTH_SHORT).show()
+        thread {
+            val error = runCatching { Modelos.importar(this, uri) }.exceptionOrNull()
+            runOnUiThread {
+                if (error != null) {
+                    Toast.makeText(this, "No se pudo importar: ${error.message}", Toast.LENGTH_LONG).show()
+                } else {
+                    ajustes.modelo = Modelos.IMPORTADO
+                    Toast.makeText(this, "Modelo importado", Toast.LENGTH_SHORT).show()
+                }
+                construirModelos()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_ajustes)
+        ajustes = Ajustes(this)
+        MainActivity.ajustarBordes(findViewById(R.id.raiz))
+        findViewById<MaterialToolbar>(R.id.barra).apply {
+            setNavigationIcon(R.drawable.ic_atras)
+            setNavigationOnClickListener { finish() }
+        }
+
+        findViewById<Button>(R.id.permiso).setOnClickListener {
+            pedirMicrofono.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        findViewById<Button>(R.id.importar).setOnClickListener {
+            elegirArchivo.launch(arrayOf("application/octet-stream", "*/*"))
+        }
+        findViewById<Button>(R.id.activarTeclado).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        findViewById<Button>(R.id.elegirTeclado).setOnClickListener {
+            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        }
+
+        configurarOpciones()
+        construirModelos()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Modelos.oyente = this
+        actualizar()
+    }
+
+    override fun onPause() {
+        if (Modelos.oyente === this) Modelos.oyente = null
+        super.onPause()
+    }
+
+    private fun actualizar() {
+        val incompatible = findViewById<TextView>(R.id.incompatible)
+        if (!Cpu.compatible) {
+            incompatible.visibility = View.VISIBLE
+            incompatible.text = "Este teléfono no es compatible: el motor necesita un procesador ARM de 64 bits " +
+                "con instrucciones ARMv8.2 (la mayoría de teléfonos de 2018 en adelante)."
+        }
+
+        val conPermiso = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        findViewById<TextView>(R.id.permisoTexto).text =
+            if (conPermiso) "✓ Permiso concedido" else "Dictado necesita el micrófono para escucharte."
+        findViewById<Button>(R.id.permiso).visibility = if (conPermiso) View.GONE else View.VISIBLE
+
+        val activo = tecladoActivado(this)
+        findViewById<TextView>(R.id.tecladoTexto).text =
+            if (activo) "✓ Teclado Dictado activado" else "Activa «Dictado (voz)» en la lista de teclados del sistema."
+        findViewById<Button>(R.id.activarTeclado).visibility = if (activo) View.GONE else View.VISIBLE
+
+        val info = buildString {
+            append("Procesador compatible: ${if (Cpu.compatible) "sí" else "no"} · hilos: ${Cpu.hilos}")
+            if (Cpu.compatible && WhisperNativo.disponible()) append("\n").append(WhisperNativo.infoSistema().trim())
+        }
+        findViewById<TextView>(R.id.info).text = info
+    }
+
+    // ---------- Modelos ----------
+
+    private fun construirModelos() {
+        val contenedor = findViewById<LinearLayout>(R.id.modelos)
+        contenedor.removeAllViews()
+        filas.clear()
+        val todos = Modelos.lista.map { it.id } + if (Modelos.hayImportado(this)) listOf(Modelos.IMPORTADO) else emptyList()
+        for (id in todos) {
+            val fila = layoutInflater.inflate(R.layout.fila_modelo, contenedor, false)
+            filas[id] = fila
+            contenedor.addView(fila)
+            pintarFila(id)
+        }
+    }
+
+    private fun modelo(id: String): Modelo? = Modelos.lista.firstOrNull { it.id == id }
+
+    private fun instalado(id: String) =
+        if (id == Modelos.IMPORTADO) Modelos.hayImportado(this) else modelo(id)?.let { Modelos.instalado(this, it) } == true
+
+    private fun pintarFila(id: String) {
+        val fila = filas[id] ?: return
+        val m = modelo(id)
+        val elegir = fila.findViewById<RadioButton>(R.id.elegir)
+        val accion = fila.findViewById<Button>(R.id.accion)
+        val descripcion = fila.findViewById<TextView>(R.id.descripcion)
+        val barra = fila.findViewById<ProgressBar>(R.id.progreso)
+        val instalado = instalado(id)
+        val activo = Modelos.rutaActiva(this)?.let { ruta ->
+            if (id == Modelos.IMPORTADO) ruta == Modelos.archivoImportado(this) else m != null && ruta == Modelos.archivo(this, m)
+        } == true
+        val progreso = Modelos.descargando(id)
+
+        elegir.text = if (m != null) "${m.nombre} · ≈${m.megas} MB" else "Modelo importado"
+        elegir.isChecked = activo
+        elegir.isEnabled = instalado
+        elegir.setOnClickListener {
+            ajustes.modelo = id
+            filas.keys.forEach { pintarFila(it) }
+        }
+        descripcion.text = m?.descripcion ?: "Archivo .bin que importaste desde el teléfono."
+
+        when {
+            progreso != null -> {
+                barra.visibility = View.VISIBLE
+                barra.progress = (progreso * 1000).toInt()
+                accion.text = "Cancelar"
+                accion.setOnClickListener { Modelos.cancelar(id) }
+            }
+            instalado -> {
+                barra.visibility = View.GONE
+                accion.text = "Borrar"
+                accion.setOnClickListener { confirmarBorrado(id) }
+            }
+            else -> {
+                barra.visibility = View.GONE
+                accion.text = "Descargar"
+                accion.setOnClickListener {
+                    m?.let {
+                        ajustes.modelo = id
+                        Modelos.descargar(this, it)
+                        pintarFila(id)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun confirmarBorrado(id: String) {
+        AlertDialog.Builder(this)
+            .setMessage("¿Borrar este modelo del teléfono? Tendrás que volver a descargarlo para usarlo.")
+            .setPositiveButton("Borrar") { _, _ ->
+                Modelos.borrar(this, id)
+                construirModelos()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    override fun alProgresar(id: String, fraccion: Float) {
+        filas[id]?.findViewById<ProgressBar>(R.id.progreso)?.apply {
+            visibility = View.VISIBLE
+            progress = (fraccion * 1000).toInt()
+        }
+    }
+
+    override fun alTerminar(id: String, error: String?) {
+        if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Modelo listo. Ya puedes dictar sin internet.", Toast.LENGTH_LONG).show()
+        filas.keys.forEach { pintarFila(it) }
+    }
+
+    // ---------- Opciones ----------
+
+    private fun configurarOpciones() {
+        val grupo = findViewById<RadioGroup>(R.id.idioma)
+        grupo.check(
+            when (ajustes.idioma) {
+                "en" -> R.id.idiomaEn
+                "auto" -> R.id.idiomaAuto
+                else -> R.id.idiomaEs
+            },
+        )
+        grupo.setOnCheckedChangeListener { _, id ->
+            ajustes.idioma = when (id) {
+                R.id.idiomaEn -> "en"
+                R.id.idiomaAuto -> "auto"
+                else -> "es"
+            }
+        }
+
+        val pausa = findViewById<SeekBar>(R.id.pausa)
+        val pausaTexto = findViewById<TextView>(R.id.pausaTexto)
+        fun mostrarPausa(ms: Int) {
+            pausaTexto.text = "Pausa para cerrar una frase: %.1f s".format(ms / 1000f)
+        }
+        pausa.progress = (ajustes.pausaMs - 500) / 100
+        mostrarPausa(ajustes.pausaMs)
+        pausa.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, valor: Int, usuario: Boolean) {
+                val ms = 500 + valor * 100
+                ajustes.pausaMs = ms
+                mostrarPausa(ms)
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+
+        fun interruptor(id: Int, valor: Boolean, guardar: (Boolean) -> Unit) {
+            findViewById<MaterialSwitch>(id).apply {
+                isChecked = valor
+                setOnCheckedChangeListener { _, v -> guardar(v) }
+            }
+        }
+        interruptor(R.id.muletillas, ajustes.quitarMuletillas) { ajustes.quitarMuletillas = it }
+        interruptor(R.id.puntuacionHablada, ajustes.puntuacionHablada) { ajustes.puntuacionHablada = it }
+        interruptor(R.id.escucharAlAbrir, ajustes.escucharAlAbrir) { ajustes.escucharAlAbrir = it }
+        interruptor(R.id.sonidos, ajustes.sonidos) { ajustes.sonidos = it }
+        interruptor(R.id.bluetooth, ajustes.bluetooth) { ajustes.bluetooth = it }
+    }
+
+    companion object {
+        fun tecladoActivado(c: Context): Boolean =
+            c.getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == c.packageName }
+    }
+}
